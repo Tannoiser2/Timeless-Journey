@@ -2,7 +2,8 @@ class_name Mappa3D
 extends SubViewportContainer
 ## Il tabellone in 3D sul tavolo: pedine a forma di meeple, sagome dei viaggiatori in piedi, pile di tessere.
 ## Mouse: trascina per ruotare, tasto destro per spostare, rotella per lo zoom.
-## Tocco: un dito ruota, due dita pizzicano (zoom), girano (rotazione) e spostano.
+## Tocco: un dito sposta, due dita pizzicano (zoom), girano (rotazione, nello stesso verso delle dita),
+## spostano e, salendo o scendendo insieme, inclinano la vista.
 
 signal nodo_cliccato(nodo: String)
 signal citta_cliccata(citta: String)
@@ -20,8 +21,8 @@ var yaw := 0.0
 var pitch := 62.0
 var dist := 23.0
 var bersaglio := Vector3(0, 0, 0)
-var _tocchi := {}
-var _g0 := {}
+## Gesti con le dita (iPad): la mappa non salta quando si staccano le dita.
+var tocco := ToccoMappa.new()
 var _premuto := false
 var _destro := false
 var _mosso := 0.0
@@ -264,37 +265,20 @@ func _process(d: float) -> void:
 			a.scale = Vector3(k, 1, k)
 
 func _gui_input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch:
-		if e.pressed:
-			_tocchi[e.index] = e.position
-		else:
-			_tocchi.erase(e.index)
-		_g0 = {}
+	var g := tocco.evento(e)
+	if not g.is_empty():
+		if g["clic"]:
+			_clic(g["centro"])
+		dist /= g["zoom"]
+		yaw += rad_to_deg(g["ruota"])     # la mappa gira nello stesso verso delle dita
+		pitch += g["inclina"] * 0.23      # due dita che salgono: vista più radente (0.004 rad per pixel)
+		if g["sposta"] != Vector2.ZERO:
+			_sposta(g["sposta"])
+		_camera()
 		accept_event()
 		return
-	if e is InputEventScreenDrag:
-		var prima: Dictionary = _tocchi.duplicate()
-		_tocchi[e.index] = e.position
-		if _tocchi.size() >= 2:
-			var k: Array = _tocchi.keys()
-			var a: Vector2 = _tocchi[k[0]]
-			var b: Vector2 = _tocchi[k[1]]
-			if _g0.is_empty():
-				_g0 = {"d": (a - b).length(), "ang": (b - a).angle(), "mid": (a + b) / 2, "dist": dist, "yaw": yaw}
-			else:
-				var dd := (a - b).length()
-				if dd > 10:
-					dist = _g0["dist"] * _g0["d"] / dd
-				yaw = _g0["yaw"] + rad_to_deg((b - a).angle() - _g0["ang"])
-				var mid: Vector2 = (a + b) / 2
-				_sposta(mid - _g0["mid"])
-				_g0["mid"] = mid
-			_mosso += 20
-		else:
-			yaw -= e.relative.x * 0.3
-			pitch += e.relative.y * 0.2
-			_mosso += e.relative.length()
-		_camera()
+	# gli eventi del mouse simulati dal tocco sono già gestiti sopra
+	if ToccoMappa.mouse_finto(e):
 		accept_event()
 		return
 	if e is InputEventMouseButton:
@@ -308,13 +292,13 @@ func _gui_input(e: InputEvent) -> void:
 			_premuto = e.pressed
 			if e.pressed:
 				_mosso = 0
-			elif _mosso < 8 and _tocchi.size() <= 1:
+			elif _mosso < 8:
 				_clic(e.position)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			_destro = e.pressed
 		accept_event()
 		return
-	if e is InputEventMouseMotion and _tocchi.is_empty():
+	if e is InputEventMouseMotion:
 		if _premuto:
 			_mosso += e.relative.length()
 			if _mosso > 5:

@@ -18,9 +18,8 @@ const COL_VG := [Color("c8892a"), Color("b3362b"), Color("2f6f9e")]
 const ROMANI := ["I", "II", "III", "IV", "V"]
 var zoom := 1.0
 var centro := Vector2(W / 2, H / 2)
-var _tocchi := {}
-var _dist0 := 0.0
-var _zoom0 := 1.0
+## Gesti con le dita (iPad): un dito sposta, due dita pizzicano; la mappa non salta quando si staccano le dita.
+var tocco := ToccoMappa.new()
 var _trascina := false
 var _mosso := 0.0
 var _t := 0.0
@@ -58,31 +57,23 @@ func _limita() -> void:
 	centro.y = clampf(centro.y, minf(mezzo.y, H / 2), maxf(H - mezzo.y, H / 2))
 
 func _gui_input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch:
-		if e.pressed:
-			_tocchi[e.index] = e.position
-		else:
-			_tocchi.erase(e.index)
-		if _tocchi.size() == 2:
-			var k: Array = _tocchi.values()
-			_dist0 = (k[0] - k[1]).length()
-			_zoom0 = zoom
+	var g := tocco.evento(e)
+	if not g.is_empty():
+		if g["clic"]:
+			_clic(g["centro"])
+		# pizzico attorno al punto fra le dita (il punto resta sotto le dita)
+		if g["zoom"] != 1.0:
+			var prima := da_schermo(g["centro"])
+			zoom *= g["zoom"]
+			_limita()
+			centro += prima - da_schermo(g["centro"])
+		centro -= g["sposta"] / _scala()
+		_limita()
+		queue_redraw()
 		accept_event()
 		return
-	if e is InputEventScreenDrag:
-		_tocchi[e.index] = e.position
-		if _tocchi.size() == 2:
-			var k2: Array = _tocchi.values()
-			var dd: float = (k2[0] - k2[1]).length()
-			if _dist0 > 10:
-				var prima := da_schermo((k2[0] + k2[1]) / 2)
-				zoom = _zoom0 * dd / _dist0
-				_limita()
-				var dopo := da_schermo((k2[0] + k2[1]) / 2)
-				centro += prima - dopo
-				_limita()
-			_mosso += 20
-			queue_redraw()
+	# gli eventi del mouse simulati dal tocco sono già gestiti sopra
+	if ToccoMappa.mouse_finto(e):
 		accept_event()
 		return
 	if e is InputEventMouseButton:
@@ -102,11 +93,11 @@ func _gui_input(e: InputEvent) -> void:
 				_mosso = 0.0
 			else:
 				_trascina = false
-				if _mosso < 12 and _tocchi.size() <= 1:
+				if _mosso < 12:
 					_clic(e.position)
 			accept_event()
 			return
-	if e is InputEventMouseMotion and _trascina and _tocchi.size() < 2:
+	if e is InputEventMouseMotion and _trascina:
 		_mosso += e.relative.length()
 		if _mosso > 6:
 			centro -= e.relative / _scala()
